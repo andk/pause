@@ -187,7 +187,7 @@ sub loop () { # we're NOT called as a method
 			       $PAUSE::Config->{MOD_DATA_SOURCE_NAME},
 			       $PAUSE::Config->{MOD_DATA_SOURCE_USER},
 			       $PAUSE::Config->{MOD_DATA_SOURCE_PW},
-			       { RaiseError => 0 }
+			       { RaiseError => 0, AutoInactiveDestroy => 1 }
 			      ) ) {
     $self->logge("Alert: $DBI::errstr");
     return; # let them sleep or whatever
