@@ -5,7 +5,7 @@
 Record update in the PAUSE uploads database:
 
 % if ($pause->{selected}) {
-<%== sprintf("%12s: [%s]", "uriid", $pause->{selected}{uriid} %>
+<%== sprintf("%12s: [%s]", "uriid", $pause->{selected}{uriid}) %>
 %   for my $field (qw(
 %     uri
 %     nosuccesstime
@@ -15,10 +15,10 @@ Record update in the PAUSE uploads database:
 %   )) {
 %     my $fieldname = "pause99_edit_uris_$field";
 %     my $param = param($fieldname);
-%     if ($param ne $pause->{selected}{$field}) {
-<%== sprintf("%12s: [%s]", $field, $param) %> was [<%= $pause->{selected}{$field} %>]
+%     if (defined $param && $param ne ($pause->{selected}{$field} // '')) {
+<%== sprintf("%12s: [%s]", $field, $param) %> was [<%== $pause->{selected}{$field} // '' %>]
 %     } else {
-<%== sprintf("%12s: [%s]", $field, $pause->{selected}{$field} %>
+<%== sprintf("%12s: [%s]", $field, $pause->{selected}{$field} // '') %>
 %     }
 %   }
 %   if ($pause->{changed}) {

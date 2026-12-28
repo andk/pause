@@ -602,14 +602,15 @@ CPAN Testers will start reporting results in an hour or so:
 
 # package mypause_daemon_inspector
 sub is_valid {
-  my($self,$uriid) = shift;
+  my($self,$uriid) = @_;
+  return unless defined $uriid;
   my($dir,$basename) = $uriid =~ m| \A (.*) / ([^/]+) \z |x;
-  if ($basename =~ m![^A-Za-z0-9_\-\.\@\+]!) {
-    $self->logge("Debug: basename[$basename] of uriid[$uriid] seems to contain illegal characters");
+  if (!defined $basename || $basename =~ m![^A-Za-z0-9_\-\.\@\+]!) {
+    $self->logge(sprintf "Debug: basename[%s] of uriid[%s] seems to contain illegal characters", $basename // '', $uriid);
     return;
   }
-  if ($dir =~ m![^A-Za-z0-9_\-\@\+/]!) { # we allow user subdirectories, see edit.pm
-    $self->logge("Debug: dir[$dir] of uriid[$uriid] seems to contain illegal characters");
+  if (!defined $dir || $dir =~ m![^A-Za-z0-9_\-\@\+/]!) { # we allow user subdirectories, see edit.pm
+    $self->logge(sprintf "Debug: dir[%s] of uriid[%s] seems to contain illegal characters", $dir // '', $uriid);
     return;
   }
   our $REJECT_FILES_MATCH = qr/^perl-[\d._-]*\.(tar[._-](gz|bz2)|tbz|tgz|zip)$/;
