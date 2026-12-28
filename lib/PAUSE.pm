@@ -593,6 +593,15 @@ sub is_valid_upload_uri {
   return is_safe_incoming_filename($uri) || is_allowed_remote_uri($uri);
 }
 
+sub hash_abrakadabra {
+  my ($token) = @_;
+  require Encode;
+  require Digest::SHA;
+  my $b64 = Digest::SHA::sha256_base64(Encode::encode_utf8($token));
+  $b64 =~ tr|+/|-_|;
+  return 'H:' . substr($b64, 0, 30);
+}
+
 sub resolve_incoming_file {
   my ($filename, $incoming_dir) = @_;
   $incoming_dir //= $PAUSE::Config->{INCOMING_LOC};

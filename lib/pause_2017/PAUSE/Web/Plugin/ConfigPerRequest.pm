@@ -206,18 +206,31 @@ sub _set_allowed_actions {
     # We allow changing of the password with this password. We leave
     # everything else untouched
 
-    my $dbh;
-    $dbh = $mgr->authen_connect;
-    my $sql = sprintf qq{DELETE FROM abrakadabra
-                         WHERE NOW() > expires };
-    $dbh->do($sql);
-    $sql = qq{SELECT chpasswd
-              FROM abrakadabra
-              WHERE user=?};
-    my $sth = $dbh->prepare($sql);
-    $sth->execute($user);
-    my ($chpasswd) = $sth->fetchrow_array();
-    if (defined $chpasswd and secure_compare($chpasswd, $passwd)) {
+    my $chpasswd;
+    if (defined $user && length $user && defined $passwd && length $passwd) {
+      my $dbh = $mgr->authen_connect;
+      my $sql = sprintf qq{DELETE FROM abrakadabra
+                           WHERE NOW() > expires };
+      $dbh->do($sql);
+      $sql = qq{SELECT chpasswd
+                FROM abrakadabra
+                WHERE user=?};
+      my $sth = $dbh->prepare($sql);
+      $sth->execute($user);
+      ($chpasswd) = $sth->fetchrow_array();
+    }
+
+    my $token_ok = 0;
+    if (defined $chpasswd && defined $passwd && length $passwd) {
+      if ($chpasswd =~ /\AH:/) {
+        $token_ok = secure_compare($chpasswd, PAUSE::hash_abrakadabra($passwd));
+      } elsif ($chpasswd =~ /\A[0-9a-f]{32}\z/) {
+        # Temporary fallback for in-flight 6h legacy tokens during rollout.
+        $token_ok = secure_compare($chpasswd, $passwd);
+      }
+    }
+
+    if ($token_ok) {
       # TUT: in the keys of %allow_action we store the methods that are
       # allowed in this request. @allow_submit does something similar.
       $allow_action{"change_passwd"} = undef;

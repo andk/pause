@@ -98,6 +98,7 @@ sub mailpw {
       my $passwd = unpack("H*", Crypt::URandom::urandom(16));
       # warn "pw[$passwd]";
       $pause->{passwd} = $passwd;
+      my $passwd_hash = PAUSE::hash_abrakadabra($passwd);
 
       my $then = time + $PAUSE::Config->{ABRA_EXPIRATION};
       $sql = qq{INSERT INTO abrakadabra
@@ -105,7 +106,7 @@ sub mailpw {
                   VALUES
                 ( ?, ?, from_unixtime(?) ) };
       local($authen_dbh->{RaiseError}) = 0;
-      if ( $authen_dbh->do($sql,undef,$param,$passwd,$then) ) {
+      if ( $authen_dbh->do($sql,undef,$param,$passwd_hash,$then) ) {
       } elsif ($authen_dbh->errstr =~ /Duplicate entry/) {
         my $duration;
         $duration = Time::Duration::duration($PAUSE::Config->{ABRA_EXPIRATION});

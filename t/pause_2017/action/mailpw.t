@@ -41,6 +41,19 @@ subtest 'post_with_token: basic' => sub {
         $t->authen_dbh->do("TRUNCATE abrakadabra");
         $t->post_with_token_ok("$path?ACTION=mailpw", \%form)
           ->text_like("p.form_response", qr/A token to change the password/);
+
+        my @deliveries = $t->deliveries;
+        ok @deliveries >= 1, "mailpw sent reset email";
+        my $email = $deliveries[-1]->body_str;
+        my ($token) = $email =~ /ABRA=TESTUSER\.([0-9a-f]{32})/;
+        ok defined $token, "emailed 32-hex-char reset token";
+
+        my $rows = $t->authen_db->select('abrakadabra', ['chpasswd'], { user => 'TESTUSER' });
+        is @$rows => 1, "abrakadabra row stored";
+        my $stored = $rows->[0]{chpasswd};
+        like $stored => qr/\AH:[A-Za-z0-9_-]{30}\z/, "stored chpasswd is 32-char H: hash";
+        isnt $stored => $token, "stored chpasswd is not plaintext token";
+        is $stored => PAUSE::hash_abrakadabra($token), "stored chpasswd matches hash_abrakadabra of emailed token";
         # note $t->content;
     }
 };

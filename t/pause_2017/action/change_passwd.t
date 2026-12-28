@@ -45,7 +45,7 @@ subtest 'get: public with ABRA' => sub {
         $t->authen_dbh->do('TRUNCATE abrakadabra');
         ok $t->authen_db->insert('abrakadabra', {
             user => $chuser,
-            chpasswd => $chpass,
+            chpasswd => PAUSE::hash_abrakadabra($chpass),
             expires => Time::Piece->new(time + 3600)->strftime('%Y-%m-%d %H:%M:%S'),
         });
 
@@ -130,7 +130,7 @@ subtest 'post_with_token: public with ABRA' => sub {
         $t->authen_dbh->do('TRUNCATE abrakadabra');
         ok $t->authen_db->insert('abrakadabra', {
             user => $chuser,
-            chpasswd => $chpass,
+            chpasswd => PAUSE::hash_abrakadabra($chpass),
             expires => Time::Piece->new(time + 3600)->strftime('%Y-%m-%d %H:%M:%S'),
         });
 
@@ -158,17 +158,48 @@ subtest 'post_with_token: public with incorrect ABRA' => sub {
 
         my $chuser = 'TESTUSER';
         my $chpass = 'testpassword';
+        my $chhash = PAUSE::hash_abrakadabra($chpass);
         $t->authen_dbh->do('TRUNCATE abrakadabra');
         ok $t->authen_db->insert('abrakadabra', {
             user => $chuser,
-            chpasswd => $chpass,
+            chpasswd => $chhash,
             expires => Time::Piece->new(time + 3600)->strftime('%Y-%m-%d %H:%M:%S'),
         });
 
         my %form = %$default;
         my $res = $t->post_with_token("$path?ACTION=change_passwd&ABRA=$chuser.wrong$chpass", \%form);
         is $res->code => 401;
+
+        # Presenting the stored H:... hash itself must be rejected
+        my $hash_res = $t->post_with_token("$path?ACTION=change_passwd&ABRA=$chuser.$chhash", \%form);
+        is $hash_res->code => 401, "stored hash rejected as ABRA token";
+
+        # Multibyte/wide-character ABRA input must return 401 (not 500)
+        my $wide_res = $t->get("$path?ACTION=change_passwd&ABRA=$chuser.%E2%98%83");
+        is $wide_res->code => 401, "wide-character ABRA token returns 401, not 500";
         # note $t->content;
+    }
+};
+
+subtest 'get/post: public with legacy 32-hex ABRA fallback' => sub {
+    for my $test (Test::PAUSE::Web->tests_for('public')) {
+        my ($path, $user) = @$test;
+        next if $user; # public only
+        my $t = Test::PAUSE::Web->new(user => $user);
+
+        my $chuser = 'TESTUSER';
+        my $legacy = 'a' x 32;
+        $t->authen_dbh->do('TRUNCATE abrakadabra');
+        ok $t->authen_db->insert('abrakadabra', {
+            user => $chuser,
+            chpasswd => $legacy,
+            expires => Time::Piece->new(time + 3600)->strftime('%Y-%m-%d %H:%M:%S'),
+        });
+
+        my $bad_res = $t->get("$path?ACTION=change_passwd&ABRA=$chuser." . ('b' x 32));
+        is $bad_res->code => 401, "wrong token rejected against legacy 32-hex row";
+
+        $t->get_ok("$path?ACTION=change_passwd&ABRA=$chuser.$legacy");
     }
 };
 
