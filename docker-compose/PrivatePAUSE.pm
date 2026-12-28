@@ -36,7 +36,6 @@ $PAUSE::Config->{HAVE_PERLBAL} = 0;
 $PAUSE::Config->{SLEEP} = 1;
 $PAUSE::Config->{PAUSE_LOG} = '/pause-run/log/paused.log';
 $PAUSE::Config->{PAUSE_LOG_DIR} = '/pause-run/log/';
-$PAUSE::Config->{INCOMING} = 'file://data/pause/incoming/';
 $PAUSE::Config->{RECAPTCHA_ENABLED} = 1 unless $ENV{TEST_HARNESS};
 $PAUSE::Config->{CHECKSUMS_SIGNING_ARGS} = '--homedir /root/.gnupg --clearsign --default-key';
 $PAUSE::Config->{CHECKSUMS_SIGNING_KEY} = 'A34B1DABBB49489C';

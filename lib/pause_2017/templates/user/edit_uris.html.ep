@@ -38,8 +38,8 @@ opportunity to turn the time back.
 <b>https://slashdot.org/</b>, PAUSE will fetch the current
 Slashdot page and will put it into
 <b><%= $pause->{selected}{uriid} %></b>. If you change it to
-<b>FooBar-3.14.tar.gz</b>, PAUSE will try to get
-<b><%= $PAUSE::Config->{INCOMING} %>/FooBar-3.14.tar.gz</b> and if it
+<b>FooBar-3.14.tar.gz</b>, PAUSE will look for
+<b>FooBar-3.14.tar.gz</b> in the incoming directory and if it
 finds it, it puts it into <b><%= $pause->{selected}{uriid} %></b>.</p>
 
 <p>An example: if you made a typo and requested to upload

@@ -145,7 +145,6 @@ subtest 'bin/paused getit(), is_valid(), and woe() security checks' => sub {
   my $outside  = File::Spec->catdir($root, 'outside');
   make_path($incoming, $mlroot, $tmp, $outside);
 
-  local $PAUSE::Config->{INCOMING}     = 'file://data/pause/incoming/';
   local $PAUSE::Config->{INCOMING_LOC} = $incoming;
   local $PAUSE::Config->{MLROOT}       = $mlroot;
   local $PAUSE::Config->{TMP}          = $tmp;
@@ -225,11 +224,11 @@ subtest 'bin/paused getit(), is_valid(), and woe() security checks' => sub {
     my $res = $self->getit();
     ok $res, 'getit succeeds for valid remote https URL';
     is_deeply \@requested_urls, ['https://example.invalid/Remote-README.txt'],
-      'requested exact remote URL without INCOMING base';
+      'requested exact remote URL';
     ok -f "${mlroot}T/TE/TESTUSER/Remote-README.txt", 'remote file published to MLROOT';
   }
 
-  # Malicious URIs and symlink escape are rejected under both 2-slash and 3-slash INCOMING
+  # Malicious URIs and symlink escape are rejected
   # Note: $secret_path already begins with '/', so "/$secret_path" is 2-slash and "//$secret_path" is 3-slash.
   my @attack_uris = (
     $secret_path,
@@ -244,28 +243,25 @@ subtest 'bin/paused getit(), is_valid(), and woe() security checks' => sub {
     "symlink.txt",
   );
 
-  for my $incoming_base ('file://data/pause/incoming/', "file://$incoming/") {
-    local $PAUSE::Config->{INCOMING} = $incoming_base;
-    my $idx = 0;
-    for my $attack (@attack_uris) {
-      $idx++;
-      @logs = ();
-      my $uriid = "T/TE/TESTUSER/exfil-$idx.txt";
-      my $self = bless {
-        URIRECORD => {
-          uri            => $attack,
-          uriid          => $uriid,
-          nosuccesscount => 0,
-          is_perl6       => 0,
-        },
-      }, 'mypause_daemon_inspector';
+  my $idx = 0;
+  for my $attack (@attack_uris) {
+    $idx++;
+    @logs = ();
+    my $uriid = "T/TE/TESTUSER/exfil-$idx.txt";
+    my $self = bless {
+      URIRECORD => {
+        uri            => $attack,
+        uriid          => $uriid,
+        nosuccesscount => 0,
+        is_perl6       => 0,
+      },
+    }, 'mypause_daemon_inspector';
 
-      my $res = $self->getit();
-      ok !$res, "getit rejected malicious uri ($incoming_base): $attack";
-      ok !-e "${mlroot}${uriid}", "no file published to MLROOT ($incoming_base): $attack";
-      ok((grep { /^Alert: (?:Disallowed URI|Incoming file not found)/ } @logs),
-        "logged rejection alert ($incoming_base): $attack");
-    }
+    my $res = $self->getit();
+    ok !$res, "getit rejected malicious uri: $attack";
+    ok !-e "${mlroot}${uriid}", "no file published to MLROOT: $attack";
+    ok((grep { /^Alert: (?:Disallowed URI|Incoming file not found)/ } @logs),
+      "logged rejection alert: $attack");
   }
 
   # woe() actually invoked at MAXRETRIES: must NOT rename traversal/symlink targets,

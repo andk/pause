@@ -94,7 +94,6 @@ $PAUSE::Config ||=
      GZIP_PATH => (List::Util::first { -x $_ } ("/bin/gzip", "/usr/bin/gzip" )),
      CRONPATH => '/home/pause/pause/cron/',
      HTTP_ERRORLOG => '/var/log/nginx/error.log', # harmless use in cron-daily
-     INCOMING => 'file://data/pause/incoming/',
      INCOMING_LOC => '/data/pause/incoming',
      MAIL_MAILER => ["sendmail"],
      MAXRETRIES => 16,
