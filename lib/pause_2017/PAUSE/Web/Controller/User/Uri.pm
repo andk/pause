@@ -36,13 +36,10 @@ sub add {
   if (!   $req->param("SUBMIT_pause99_add_uri_HTTPUPLOAD")
       &&! $req->param("SUBMIT_pause99_add_uri_httpupload")
       &&! $req->param("SUBMIT_pause99_add_uri_uri")
-      &&! $req->param("SUBMIT_pause99_add_uri_upload")
      ) {
     # no submit button
     if ($req->param("pause99_add_uri_uri")) {
       $req->param("SUBMIT_pause99_add_uri_uri", "2ndguess");
-    } elsif ($req->param("pause99_add_uri_upload")) {
-      $req->param("SUBMIT_pause99_add_uri_upload", "2ndguess");
     }
   }
 
@@ -114,17 +111,6 @@ sub add {
       $pause->{invalid_uri} = 1;
       die PAUSE::Web::Exception
           ->new(ERROR => "Invalid URL: only http://, https://, and ftp:// URLs are allowed.");
-    }
-  } elsif ( $req->param("SUBMIT_pause99_add_uri_upload") ) {
-    $uri = $req->param("pause99_add_uri_upload");
-    $req->param("pause99_add_uri_httpupload",""); # I saw spurious
-                                                  # nonsense in the
-                                                  # field that broke
-                                                  # XHTML
-    if (defined $uri && length $uri && !PAUSE::is_safe_incoming_filename($uri)) {
-      $pause->{invalid_uri} = 1;
-      die PAUSE::Web::Exception
-          ->new(ERROR => "Invalid filename: must be a plain filename without path separators.");
     }
   }
   my $server = $PAUSE::Config->{SERVER_NAME} || $req->url->to_abs->host;

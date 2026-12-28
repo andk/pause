@@ -256,54 +256,31 @@ subtest 'post: httpupload rejects invalid filenames' => sub {
     }
 };
 
-subtest 'post: upload field validates safe incoming filename' => sub {
-    my @bad_uploads = (
+subtest 'post: legacy pause99_add_uri_upload field is ignored' => sub {
+    my @inputs = (
+        'Foo-Bar-0.01.tar.gz',
         '//etc/hostname',
-        '///etc/hostname',
-        '/etc/hostname',
         '../../../etc/hostname',
         'file:///etc/hosts',
-        '///etc/hostname?v=1',
-        '///etc/hostname#v=1',
-        '..',
-        '.',
-        'https://example.invalid/Foo-1.0.tar.gz',
     );
 
-    for my $bad (@bad_uploads) {
-        for my $test (Test::PAUSE::Web->tests_for('user')) {
-            my ($path, $user) = @$test;
-            my $t = Test::PAUSE::Web->new(user => $user);
-            my %form = (
-                pause99_add_uri_upload => $bad,
-                SUBMIT_pause99_add_uri_upload => 1,
-            );
+    for my $val (@inputs) {
+        for my $with_submit (0, 1) {
+            for my $test (Test::PAUSE::Web->tests_for('user')) {
+                my ($path, $user) = @$test;
+                my $t = Test::PAUSE::Web->new(user => $user);
+                my %form = (
+                    pause99_add_uri_upload => $val,
+                    ($with_submit ? (SUBMIT_pause99_add_uri_upload => 1) : ()),
+                );
 
-            $t->mod_dbh->do('TRUNCATE uris');
-            $t->post_ok("$path?ACTION=add_uri", \%form, "Content-Type" => "form-data");
-            $t->text_like('.error_message' => qr/Invalid filename/, "error shown for upload $bad");
+                $t->mod_dbh->do('TRUNCATE uris');
+                $t->post_ok("$path?ACTION=add_uri", \%form, "Content-Type" => "form-data");
 
-            my $rows = $t->mod_db->select('uris', ['*'], { userid => $user });
-            is @$rows => 0, "no row inserted for upload $bad";
+                my $rows = $t->mod_db->select('uris', ['*'], { userid => $user });
+                is @$rows => 0, "no row inserted for pause99_add_uri_upload=$val (submit=$with_submit)";
+            }
         }
-    }
-
-    for my $test (Test::PAUSE::Web->tests_for('user')) {
-        my ($path, $user) = @$test;
-        my $t = Test::PAUSE::Web->new(user => $user);
-        my %form = (
-            pause99_add_uri_upload => 'Foo-Bar-0.01.tar.gz',
-            SUBMIT_pause99_add_uri_upload => 1,
-        );
-
-        $t->mod_dbh->do('TRUNCATE uris');
-        $t->post_ok("$path?ACTION=add_uri", \%form, "Content-Type" => "form-data");
-
-        my $rows = $t->mod_db->select('uris', ['*'], {
-            userid => $user,
-            uri => 'Foo-Bar-0.01.tar.gz',
-        });
-        is @$rows => 1, "accepted safe incoming filename in upload field";
     }
 };
 
