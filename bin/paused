@@ -13,13 +13,7 @@ use FindBin;
 use lib "$FindBin::Bin/../lib";
 use PAUSE ();
 
-use PAUSE::Logger '$Logger' => { init => {
-  ident     => 'paused',
-  facility  => 'daemon',
-  to_file   => 1,
-  log_path  => '/', # because log_file will be absolute
-  log_file  => $ENV{PAUSE_PAUSED_LOG_FILE} // $PAUSE::Config->{PAUSE_LOG},
-} };
+use PAUSE::Logger '$Logger';
 
 use DBI ();
 use Fcntl qw(:flock);
@@ -45,44 +39,71 @@ use CPAN::DistnameInfo;
 
 use strict;
 
-my %Opt;
+my $pidfile;
 
-GetOptions
-    (
-     \%Opt,
-     "mlroot=s",
-     "pause_log",
-     "pidfile=s",
-     "tmp=s",
-    ) or die "Usage: ...";
+sub main_loop {
+  PAUSE::Logger->import('$Logger' => { init => {
+    ident     => 'paused',
+    facility  => 'daemon',
+    to_file   => 1,
+    log_path  => '/', # because log_file will be absolute
+    log_file  => $ENV{PAUSE_PAUSED_LOG_FILE} // $PAUSE::Config->{PAUSE_LOG},
+  } });
 
-my $pidfile = $Opt{pidfile} or die "pidfile not specified, cannot continue";
-for my $c ("mlroot","pause_log","tmp") {
-    if ($Opt{$c}) {
-        $PAUSE::Config->{uc $c} = $Opt{$c};
-    }
-}
-my $lockfh;
-if (open $lockfh, "+>>", $pidfile) {
-  if (flock $lockfh, LOCK_EX|LOCK_NB) {
-    truncate $lockfh, 0 or die;
-    seek $lockfh, 0, 0;
-    # because we must not close, we need to flush
-    my $ofh = select $lockfh;
-    $|=1;
-    print $lockfh $$;
-    select $ofh;
-  } else {
-    die "other paused job running, ".
-        "will not run at the same time";
+  my %Opt;
+
+  GetOptions
+      (
+       \%Opt,
+       "mlroot=s",
+       "pause_log",
+       "pidfile=s",
+       "tmp=s",
+      ) or die "Usage: ...";
+
+  $pidfile = $Opt{pidfile} or die "pidfile not specified, cannot continue";
+  for my $c ("mlroot","pause_log","tmp") {
+      if ($Opt{$c}) {
+          $PAUSE::Config->{uc $c} = $Opt{$c};
+      }
   }
-} else {
-  die "Could not open pidfile[$pidfile]: $!";
-}
-# must no close $lockfh
+  my $lockfh;
+  if (open $lockfh, "+>>", $pidfile) {
+    if (flock $lockfh, LOCK_EX|LOCK_NB) {
+      truncate $lockfh, 0 or die;
+      seek $lockfh, 0, 0;
+      # because we must not close, we need to flush
+      my $ofh = select $lockfh;
+      $|=1;
+      print $lockfh $$;
+      select $ofh;
+    } else {
+      die "other paused job running, ".
+          "will not run at the same time";
+    }
+  } else {
+    die "Could not open pidfile[$pidfile]: $!";
+  }
+  # must no close $lockfh
 
-$SIG{HUP} = \&sighup;
-$SIG{TERM} = $SIG{INT} = \&sigtermint;
+  $SIG{HUP} = \&sighup;
+  $SIG{TERM} = $SIG{INT} = \&sigtermint;
+
+  umask 0002;
+
+  mypause_daemon_inspector->logge("Info: Starting in a new process");
+
+  while () {
+    mypause_daemon_inspector::loop();
+    last if $mypause_daemon_inspector::Terminated;
+    my $sleep = $PAUSE::Config->{SLEEP};
+    # sleep $did_something ? 5 : $PAUSE::Config->{SLEEP};
+    $0 = "paused: sleeping $sleep";
+    sleep $sleep;
+  }
+
+  exit;
+}
 
 sub reaper {
   my $child;
@@ -111,20 +132,7 @@ sub restart {
   exec $^X, $0, "--pidfile=$pidfile";
 }
 
-umask 0002;
-
-mypause_daemon_inspector->logge("Info: Starting in a new process");
-
-while () {
-  mypause_daemon_inspector::loop();
-  last if $mypause_daemon_inspector::Terminated;
-  my $sleep = $PAUSE::Config->{SLEEP};
-  # sleep $did_something ? 5 : $PAUSE::Config->{SLEEP};
-  $0 = "paused: sleeping $sleep";
-  sleep $sleep;
-}
-
-exit;
+main_loop() unless caller;
 
 #### SUBROUTINES ####
 
@@ -964,6 +972,7 @@ sub writeback {
   return 1;
 }
 
+1;
 
 __END__
 
