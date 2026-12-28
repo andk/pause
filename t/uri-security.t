@@ -346,4 +346,69 @@ subtest 'bin/paused getit(), is_valid(), and woe() security checks' => sub {
   }
 };
 
+subtest 'bin/paused is_valid() pumpking check' => sub {
+  require DBI;
+  my $root   = tempdir(CLEANUP => 1);
+  my $dbfile = File::Spec->catfile($root, 'authen_pause.sqlite');
+
+  my $schema_file = File::Spec->catfile($FindBin::Bin, '..', 'doc', 'schemas', 'authen_pause.schema.sqlite');
+  open my $sfh, '<', $schema_file or die "Cannot open $schema_file: $!";
+  local $/;
+  my $schema_sql = <$sfh>;
+  close $sfh;
+
+  my $dbh = DBI->connect("dbi:SQLite:dbname=$dbfile", '', '', { RaiseError => 1 });
+  for my $stmt (split /;\s*\n/, $schema_sql) {
+    $stmt =~ s/--[^\n]*\n//g;
+    $stmt =~ s/^\s+|\s+$//g;
+    next unless length $stmt;
+    next if $stmt =~ /^(?:BEGIN TRANSACTION|COMMIT)\b/i;
+    $dbh->do($stmt);
+  }
+  $dbh->do("INSERT INTO grouptable (user, ugroup) VALUES (?, ?)", undef, 'PUMPKING', 'pumpking');
+  $dbh->disconnect;
+
+  my @logs;
+  no warnings qw(redefine once);
+  local *mypause_daemon_inspector::logge = sub {
+    my ($self, $msg) = @_;
+    push @logs, $msg;
+  };
+
+  my $inspector = bless {}, 'mypause_daemon_inspector';
+
+  {
+    local $PAUSE::Config->{AUTHEN_DATA_SOURCE_NAME} = "dbi:SQLite:dbname=$dbfile";
+    local $PAUSE::Config->{AUTHEN_DATA_SOURCE_USER} = '';
+    local $PAUSE::Config->{AUTHEN_DATA_SOURCE_PW}   = '';
+
+    @logs = ();
+    is $inspector->is_valid('P/PU/PUMPKING/perl-5.38.0.tar.gz'), 1,
+      'pumpking allowed to upload perl-5.38.0.tar.gz';
+
+    @logs = ();
+    ok !$inspector->is_valid('T/TE/TESTUSER/perl-5.38.0.tar.gz'),
+      'non-pumpking rejected for perl-5.38.0.tar.gz';
+    ok((grep { /lacks pumpking bit/ } @logs), 'logged Debug for non-pumpking');
+
+    @logs = ();
+    ok !$inspector->is_valid('A/AA/perl-5.38.0.tar.gz'),
+      'malformed path without userid rejected for perl-5.38.0.tar.gz';
+    ok((grep { /could not determine user/ } @logs), 'logged Debug for malformed path');
+  }
+
+  {
+    local $PAUSE::Config->{AUTHEN_DATA_SOURCE_NAME} = 'dbi:NoSuchDriver:nope';
+    local $PAUSE::Config->{AUTHEN_DATA_SOURCE_USER} = '';
+    local $PAUSE::Config->{AUTHEN_DATA_SOURCE_PW}   = '';
+
+    @logs = ();
+    my $res = eval { $inspector->is_valid('P/PU/PUMPKING/perl-5.38.0.tar.gz') };
+    is $@, '', 'unreachable authen DB does not crash paused';
+    ok !$res, 'unreachable authen DB fails closed';
+    ok((grep { /^Alert: Failed to check pumpking status/ } @logs),
+      'logged Alert on authen DB failure');
+  }
+};
+
 done_testing;

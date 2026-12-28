@@ -624,23 +624,19 @@ sub is_valid {
   # /^perl-[0-9._-]+.t(ar[._-])?(gz|bz2?)$/
   if ($basename =~ /$REJECT_FILES_MATCH/) {
     my($u) = PAUSE::dir2user($uriid); # =~ /([A-Z][^\/]+)/; # XXX dist2user
-    my $adbh = DBI->connect(
-                            $PAUSE::Config->{AUTHEN_DATA_SOURCE_NAME},
-                            $PAUSE::Config->{AUTHEN_DATA_SOURCE_USER},
-                            $PAUSE::Config->{AUTHEN_DATA_SOURCE_PW},
-                           ) or die $DBI::errstr;
-    my $query = "SELECT * FROM grouptable
-                   WHERE user= ?
-                     AND ugroup='pumpking'";
-    my $sth = $adbh->prepare($query);
-    $sth->execute($u);
-    my $allowed;
-    if ($sth->rows > 0){
-      $allowed = 1;
+    unless (defined $u && length $u) {
+      $self->logge("Debug: could not determine user from uriid[$uriid] for pumpking check");
+      return;
     }
-    $sth->finish;
-    $adbh->disconnect;
-    return unless $allowed;
+    my $allowed = eval { PAUSE->user_has_pumpking_bit($u) };
+    if ($@) {
+      $self->logge("Alert: Failed to check pumpking status for user[$u] uriid[$uriid]: $@");
+      return;
+    }
+    unless ($allowed) {
+      $self->logge("Debug: user[$u] lacks pumpking bit for uriid[$uriid]");
+      return;
+    }
   }
   return 1;
 }
