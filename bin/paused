@@ -18,6 +18,7 @@ use PAUSE::Logger '$Logger';
 use DBI ();
 use Fcntl qw(:flock);
 use File::Basename ();
+use File::Copy ();
 use File::Path ();
 use File::Spec ();
 use File::Temp ();
@@ -182,7 +183,8 @@ sub loop () { # we're NOT called as a method
 
   our $UA;
   unless ($UA) {
-    $UA =  LWP::UserAgent->new;
+    $UA = LWP::UserAgent->new;
+    $UA->protocols_allowed([qw(http https ftp)]);
     $UA->timeout($PAUSE::Config->{TIMEOUT}) if $PAUSE::Config->{TIMEOUT};
   }
 
@@ -450,11 +452,8 @@ from the database, but couldn't (Query[$query]erro[$DBI::errstr]).
 Seems as if the admin has to intervene\n\n";
     }
 
-    # make sure it ends with a slash
-    # $PAUSE::Config->{INCOMING_LOC} =~ s|(?<!/)$|/|; # overly clever!
-    $PAUSE::Config->{INCOMING_LOC} =~ s|/*$|/|;
-    my $incoming_file = $PAUSE::Config->{INCOMING_LOC} . $hash->{uri};
-    if (-f $incoming_file) {
+    my $incoming_file = PAUSE::resolve_incoming_file($hash->{uri});
+    if (defined $incoming_file && -f $incoming_file) {
       my $i = 1;
       while (-f "$incoming_file~$i~") {
         $i++;
@@ -673,63 +672,86 @@ sub getit {
     File::Path::mkpath($tmp);
   }
   $self->logge("Info: Going to fetch uriid[$uriid]");
-  my $uri_obj;
-  eval {
-    $uri_obj =  URI::URL->new($uri, $PAUSE::Config->{INCOMING})
-  };
 
-  if ($@ || ! $uri_obj) {
-    $self->logge("Alert: Bad URL: $uri");
-    return;
-  }
+  if (PAUSE::is_safe_incoming_filename($uri)) {
+    my $incoming_file = PAUSE::resolve_incoming_file($uri);
+    unless (defined $incoming_file) {
+      $self->logge("Alert: Incoming file not found or invalid for uri[$uri]");
+      return;
+    }
+    $self->logge("Info: Copying local incoming file [$incoming_file] to [$tpath]");
+    unless (File::Copy::copy($incoming_file, $tpath)) {
+      $self->logge("Alert: Failed to copy [$incoming_file] to [$tpath]: $!");
+      return;
+    }
+  } elsif (PAUSE::is_allowed_remote_uri($uri)) {
+    my $uri_obj;
+    eval {
+      $uri_obj = URI::URL->new($uri);
+    };
 
-  if ($uri_obj->scheme !~ /^(http|ftp|https)?$/ ) { # Cave canem, e.g. file:
-    $self->logge(sprintf "Alert: Bad Scheme[%s]uri[%s]", $uri_obj->scheme, $uri);
-    return;
-  }
+    if ($@ || !$uri_obj) {
+      $self->logge("Alert: Bad URL: $uri");
+      return;
+    }
 
-  if ($uri_obj->scheme eq 'ftp') {
-    $uri_obj->user('ftp');
-    $uri_obj->password($PAUSE::Config->{ANON_FTP_PASS});
-  }
+    my $scheme = $uri_obj->scheme;
+    if (!defined $scheme || $scheme !~ /\A(?:http|ftp|https)\z/) { # Cave canem, e.g. file:
+      $self->logge(sprintf "Alert: Bad Scheme[%s]uri[%s]", $scheme // '', $uri);
+      return;
+    }
 
-  my $uri_abs = $uri_obj->abs;
-  $self->logge(sprintf "Info: Requesting a GET on uri [%s]", $uri_abs);
-  my $request = HTTP::Request->new('GET', $uri_abs);
-  if ($uri_obj->scheme eq "http") {
-    $request->header("Accept","*"); # Microsoft Personal Web Server
-                                    # needs this, says Dan Sugalski in
-                                    # 1997
-  }
+    if ($scheme eq 'ftp') {
+      $uri_obj->user('ftp');
+      $uri_obj->password($PAUSE::Config->{ANON_FTP_PASS});
+    }
 
-  our $UA;
-  my $response = $UA->request($request,$tpath);
+    my $uri_abs = $uri_obj->as_string;
+    $self->logge(sprintf "Info: Requesting a GET on uri [%s]", $uri_abs);
+    my $request = HTTP::Request->new('GET', $uri_abs);
+    if ($scheme eq "http") {
+      $request->header("Accept","*"); # Microsoft Personal Web Server
+                                      # needs this, says Dan Sugalski in
+                                      # 1997
+    }
 
-  if ($response->code == &HTTP::Status::RC_NOT_MODIFIED) {
-    $self->logge("Alert: no mirror: RC_NOT_MODIFIED for $tpath");
-    return;
-  } elsif ($response->is_success) {
-      if (my $size = $self->verify_gzip_tar($tpath,$uri,$nosuccesscount,\$lpath)) {
-          PAUSE::newfile_hook($lpath);
-          unless ($lpath eq $lpath_orig) {
-              # OMG, they changed the lpath
-              $self->{URIRECORD}{uriid} = $uriid = substr($lpath, length($PAUSE::Config->{MLROOT}));
-              if ($lpath =~ m{^Perl6/}) {
-                  $self->{URIRECORD}{is_perl6} = $is_perl6 = 1;
-              }
-          }
-          return $size;
-      } else {
-          return;
-      }
+    our $UA;
+    unless ($UA) {
+      $UA = LWP::UserAgent->new;
+      $UA->protocols_allowed([qw(http https ftp)]);
+      $UA->timeout($PAUSE::Config->{TIMEOUT}) if $PAUSE::Config->{TIMEOUT};
+    }
+    my $response = $UA->request($request,$tpath);
+
+    if ($response->code == &HTTP::Status::RC_NOT_MODIFIED) {
+      $self->logge("Alert: no mirror: RC_NOT_MODIFIED for $tpath");
+      return;
+    } elsif (!$response->is_success) {
+      my $logresponse = $response->message;
+      $self->logge(sprintf(
+                           "Alert: nosuccesscount[%d] error[%s]",
+                           $self->{URIRECORD}{nosuccesscount},
+                           $logresponse,
+                          ));
+      return;
+    }
   } else {
-    my $logresponse = $response->message;
-    $self->logge(sprintf(
-                         "Alert: nosuccesscount[%d] error[%s]",
-                         $self->{URIRECORD}{nosuccesscount},
-                         $logresponse,
-                        ));
+    $self->logge("Alert: Disallowed URI[$uri]");
     return;
+  }
+
+  if (my $size = $self->verify_gzip_tar($tpath,$uri,$nosuccesscount,\$lpath)) {
+      PAUSE::newfile_hook($lpath);
+      unless ($lpath eq $lpath_orig) {
+          # OMG, they changed the lpath
+          $self->{URIRECORD}{uriid} = $uriid = substr($lpath, length($PAUSE::Config->{MLROOT}));
+          if ($lpath =~ m{^Perl6/}) {
+              $self->{URIRECORD}{is_perl6} = $is_perl6 = 1;
+          }
+      }
+      return $size;
+  } else {
+      return;
   }
 }
 

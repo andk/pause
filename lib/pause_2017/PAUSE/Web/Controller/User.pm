@@ -84,6 +84,11 @@ sub edit_uris {
       } elsif ($update_sel && $field eq "uri") {
         my $param = $req->param($fieldname);
         if ($param ne $selectedrec->{$field}) {
+          unless (PAUSE::is_valid_upload_uri($param)) {
+            die PAUSE::Web::Exception->new(
+              ERROR => "Invalid URI: must be an http://, https://, or ftp:// URL, or a valid incoming filename."
+            );
+          }
           # no, we do not double check for user here. What if they
           # change the owner? And we do not prepare outside the loop
           # because the is a $fields in there

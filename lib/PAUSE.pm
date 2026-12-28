@@ -563,6 +563,63 @@ sub may_overwrite_file {
   return;
 }
 
+sub is_safe_incoming_filename {
+  my ($filename) = @_;
+  return 0 unless defined $filename && length $filename;
+  return 0 if $filename eq '.' || $filename eq '..';
+  return scalar($filename =~ /\A[A-Za-z0-9_\-\.\@\+]+\z/);
+}
+
+sub is_allowed_remote_uri {
+  my ($uri) = @_;
+  return 0 unless defined $uri && length $uri;
+  return 0 if $uri =~ /[\x00-\x1f\x7f\s]/;
+  return 0 unless $uri =~ m!\A(?:https?|ftp)://!i;
+
+  require URI;
+  my $u = eval { URI->new($uri) };
+  return 0 if $@ || !$u;
+
+  my $scheme = $u->scheme;
+  return 0 unless defined $scheme && $scheme =~ /\A(?:http|https|ftp)\z/;
+
+  my $host = eval { $u->host };
+  return 0 if $@ || !defined $host || !length $host;
+
+  return 1;
+}
+
+sub is_valid_upload_uri {
+  my ($uri) = @_;
+  return is_safe_incoming_filename($uri) || is_allowed_remote_uri($uri);
+}
+
+sub resolve_incoming_file {
+  my ($filename, $incoming_dir) = @_;
+  $incoming_dir //= $PAUSE::Config->{INCOMING_LOC};
+
+  return unless is_safe_incoming_filename($filename);
+  return unless defined $incoming_dir && length $incoming_dir;
+
+  my $real_dir = Cwd::realpath($incoming_dir);
+  return unless defined $real_dir && -d $real_dir;
+
+  my $candidate = File::Spec->catfile($real_dir, $filename);
+  return unless -f $candidate;
+
+  my $real_file = Cwd::realpath($candidate);
+  return unless defined $real_file && -f $real_file;
+
+  my $prefix = $real_dir;
+  $prefix =~ s|/*\z|/|;
+  return unless index($real_file, $prefix) == 0;
+
+  my $rel = substr($real_file, length($prefix));
+  return if $rel =~ m|/|;
+
+  return $real_file;
+}
+
 sub sendmail {
   my ($self, $email) = @_;
 

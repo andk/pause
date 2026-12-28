@@ -64,6 +64,10 @@ sub add {
           $filename =~ s(.*\\)()gs;     # no backslash
           $filename =~ s(.*:)()gs;      # no colon
           $filename =~ s/[^A-Za-z0-9_\-\.\@\+]//g; # only ASCII-\w and - . @ + allowed
+          unless (PAUSE::is_safe_incoming_filename($filename)) {
+            die PAUSE::Web::Exception
+                ->new(ERROR => "Invalid uploaded filename.");
+          }
           my $to = "$PAUSE::Config->{INCOMING_LOC}/$filename";
           # my $fhi = $upl->fh;
           if (-f $to && -s _ == 0) { # zero sized files are a common problem
@@ -106,12 +110,22 @@ sub add {
                                                   # nonsense in the
                                                   # field that broke
                                                   # XHTML
+    if (defined $uri && length $uri && !PAUSE::is_allowed_remote_uri($uri)) {
+      $pause->{invalid_uri} = 1;
+      die PAUSE::Web::Exception
+          ->new(ERROR => "Invalid URL: only http://, https://, and ftp:// URLs are allowed.");
+    }
   } elsif ( $req->param("SUBMIT_pause99_add_uri_upload") ) {
     $uri = $req->param("pause99_add_uri_upload");
     $req->param("pause99_add_uri_httpupload",""); # I saw spurious
                                                   # nonsense in the
                                                   # field that broke
                                                   # XHTML
+    if (defined $uri && length $uri && !PAUSE::is_safe_incoming_filename($uri)) {
+      $pause->{invalid_uri} = 1;
+      die PAUSE::Web::Exception
+          ->new(ERROR => "Invalid filename: must be a plain filename without path separators.");
+    }
   }
   my $server = $PAUSE::Config->{SERVER_NAME} || $req->url->to_abs->host;
   my $dbh = $mgr->connect;
@@ -171,27 +185,28 @@ sub add_uri_continue_with_uri {
   my $now = time;
   my $server = $PAUSE::Config->{SERVER_NAME} || $req->url->to_abs->host;
 
-    eval { Mojo::URL->new("$PAUSE::Config->{INCOMING}/$uri") };
-    if ($@) {
+    unless (PAUSE::is_valid_upload_uri($uri)) {
       $pause->{invalid_uri} = 1;
-      # FIXME
       die PAUSE::Web::Exception
-          ->new(ERROR => [Mojo::ByteStream->new(qq{
-Sorry, <b>$uri</b> could not be recognized as an uri (}),
-                          $@,
-                         Mojo::ByteStream->new(qq{\)Please
-try again or report errors to <a href="mailto:}),
-                          $PAUSE::Config->{ADMIN},
-                          Mojo::ByteStream->new(qq{">the administrator</a></p>})]);
+          ->new(ERROR => "Invalid URI: must be an http://, https://, or ftp:// URL, or a valid incoming filename.");
     } else {
-      require LWP::UserAgent;
-      my $ua = LWP::UserAgent->new;
-      $ua->timeout($PAUSE::Config->{TIMEOUT}) if $PAUSE::Config->{TIMEOUT};
-      my $res = $ua->head($uri);
-      my $filename = $res && $res->is_success ? $res->filename : undef;
+      my $filename;
+      if (PAUSE::is_allowed_remote_uri($uri)) {
+        require LWP::UserAgent;
+        my $ua = LWP::UserAgent->new;
+        $ua->protocols_allowed([qw(http https ftp)]);
+        $ua->timeout($PAUSE::Config->{TIMEOUT}) if $PAUSE::Config->{TIMEOUT};
+        my $res = $ua->head($uri);
+        $filename = $res && $res->is_success ? $res->filename : undef;
+      }
       $filename ||= $uri; # as a last resort
       $filename =~ s,.*/,, ;
       $filename =~ s/[^A-Za-z0-9_\-\.\@\+]//g; # only ASCII-\w and - . @ + allowed
+
+      unless (PAUSE::is_safe_incoming_filename($filename)) {
+        die PAUSE::Web::Exception
+            ->new(ERROR => "Invalid filename derived from URI.");
+      }
 
       if ($filename eq "CHECKSUMS") {
         # userid DERHAAG demonstrated that it could be uploaded on 2002-04-26
