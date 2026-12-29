@@ -7,10 +7,8 @@ use lib "$FindBin::Bin/../lib";
 use lib "$FindBin::Bin/lib";
 use lib "$FindBin::Bin/privatelib";
 
-use File::Path qw(make_path);
-use File::Spec;
-use File::Temp qw(tempdir);
 use HTTP::Response;
+use Path::Tiny;
 use Test::More;
 
 use PAUSE;
@@ -75,40 +73,32 @@ subtest 'PAUSE URI and filename validation helpers' => sub {
 };
 
 subtest 'PAUSE::resolve_incoming_file enforces INCOMING_LOC boundary' => sub {
-  my $root      = tempdir(CLEANUP => 1);
-  my $incoming  = File::Spec->catdir($root, 'incoming');
-  my $incoming2 = File::Spec->catdir($root, 'incoming2');
-  my $sub       = File::Spec->catdir($incoming, 'sub');
-  my $outside   = File::Spec->catdir($root, 'secret');
-  make_path($incoming, $incoming2, $sub, $outside);
+  my $root      = Path::Tiny->tempdir;
+  my $incoming  = $root->child('incoming');
+  my $incoming2 = $root->child('incoming2');
+  my $sub       = $incoming->child('sub');
+  my $outside   = $root->child('secret');
+  $_->mkpath for $incoming, $incoming2, $sub, $outside;
 
-  my $good_path = File::Spec->catfile($incoming, 'legit.txt');
-  open my $fh1, '>', $good_path or die $!;
-  print {$fh1} "legit content\n";
-  close $fh1;
+  my $good_path = $incoming->child('legit.txt');
+  $good_path->spew_raw("legit content\n");
 
-  my $secret_path = File::Spec->catfile($outside, 'secret.txt');
-  open my $fh2, '>', $secret_path or die $!;
-  print {$fh2} "top secret\n";
-  close $fh2;
+  my $secret_path = $outside->child('secret.txt');
+  $secret_path->spew_raw("top secret\n");
 
-  my $sibling_secret = File::Spec->catfile($incoming2, 'secret.txt');
-  open my $fh3, '>', $sibling_secret or die $!;
-  print {$fh3} "sibling secret\n";
-  close $fh3;
+  my $sibling_secret = $incoming2->child('secret.txt');
+  $sibling_secret->spew_raw("sibling secret\n");
 
-  my $sub_file = File::Spec->catfile($sub, 'file.txt');
-  open my $fh4, '>', $sub_file or die $!;
-  print {$fh4} "sub file\n";
-  close $fh4;
+  my $sub_file = $sub->child('file.txt');
+  $sub_file->spew_raw("sub file\n");
 
-  my $escape_link = File::Spec->catfile($incoming, 'escape.txt');
+  my $escape_link = $incoming->child('escape.txt');
   symlink $secret_path, $escape_link or die $!;
 
-  my $sibling_link = File::Spec->catfile($incoming, 'escape2.txt');
+  my $sibling_link = $incoming->child('escape2.txt');
   symlink '../incoming2/secret.txt', $sibling_link or die $!;
 
-  my $sub_link = File::Spec->catfile($incoming, 'sublink.txt');
+  my $sub_link = $incoming->child('sublink.txt');
   symlink 'sub/file.txt', $sub_link or die $!;
 
   my $resolved = PAUSE::resolve_incoming_file('legit.txt', $incoming);
@@ -133,33 +123,29 @@ subtest 'PAUSE::resolve_incoming_file enforces INCOMING_LOC boundary' => sub {
 };
 
 subtest 'bin/paused getit(), is_valid(), and woe() security checks' => sub {
-  my $paused_bin = File::Spec->catfile($FindBin::Bin, '..', 'bin', 'paused');
-  my $ok = do $paused_bin;
+  my $paused_bin = path($FindBin::Bin, '..', 'bin', 'paused');
+  my $ok = do $paused_bin->stringify;
   ok $ok && !$@, 'loaded bin/paused cleanly without running daemon loop'
     or diag($@ || $!);
 
-  my $root     = tempdir(CLEANUP => 1);
-  my $incoming = File::Spec->catdir($root, 'incoming');
-  my $mlroot   = File::Spec->catdir($root, 'mlroot') . '/';
-  my $tmp      = File::Spec->catdir($root, 'tmp') . '/';
-  my $outside  = File::Spec->catdir($root, 'outside');
-  make_path($incoming, $mlroot, $tmp, $outside);
+  my $root     = Path::Tiny->tempdir;
+  my $incoming = $root->child('incoming');
+  my $mlroot   = $root->child('mlroot');
+  my $tmp      = $root->child('tmp');
+  my $outside  = $root->child('outside');
+  $_->mkpath for $incoming, $mlroot, $tmp, $outside;
 
-  local $PAUSE::Config->{INCOMING_LOC} = $incoming;
-  local $PAUSE::Config->{MLROOT}       = $mlroot;
-  local $PAUSE::Config->{TMP}          = $tmp;
+  local $PAUSE::Config->{INCOMING_LOC} = $incoming->stringify;
+  local $PAUSE::Config->{MLROOT}       = "$mlroot/";
+  local $PAUSE::Config->{TMP}          = "$tmp/";
 
-  my $secret_path = File::Spec->catfile($outside, 'PrivatePAUSE.pm');
-  open my $sfh, '>', $secret_path or die $!;
-  print {$sfh} "secret db password\n";
-  close $sfh;
+  my $secret_path = $outside->child('PrivatePAUSE.pm');
+  $secret_path->spew_raw("secret db password\n");
 
-  my $legit_path = File::Spec->catfile($incoming, 'README.txt');
-  open my $lfh, '>', $legit_path or die $!;
-  print {$lfh} "hello cpan\n";
-  close $lfh;
+  my $legit_path = $incoming->child('README.txt');
+  $legit_path->spew_raw("hello cpan\n");
 
-  my $escape_link = File::Spec->catfile($incoming, 'symlink.txt');
+  my $escape_link = $incoming->child('symlink.txt');
   symlink $secret_path, $escape_link or die $!;
 
   my @logs;
@@ -190,7 +176,7 @@ subtest 'bin/paused getit(), is_valid(), and woe() security checks' => sub {
 
     my $res = $self->getit();
     ok $res, 'getit succeeds for legitimate file in INCOMING_LOC';
-    ok -f "${mlroot}T/TE/TESTUSER/README.txt", 'legitimate file published to MLROOT';
+    ok $mlroot->child('T/TE/TESTUSER/README.txt')->is_file, 'legitimate file published to MLROOT';
     ok((grep { /Copying local incoming file/ } @logs), 'logged local incoming copy');
   }
 
@@ -206,9 +192,7 @@ subtest 'bin/paused getit(), is_valid(), and woe() security checks' => sub {
         ok $ua->is_protocol_supported($proto), "paused UA supports $proto protocol";
       }
       push @requested_urls, $req->uri->as_string;
-      open my $fh, '>', $dest or die $!;
-      print {$fh} "remote content\n";
-      close $fh;
+      path($dest)->spew_raw("remote content\n");
       return HTTP::Response->new(200, 'OK');
     };
 
@@ -225,13 +209,13 @@ subtest 'bin/paused getit(), is_valid(), and woe() security checks' => sub {
     ok $res, 'getit succeeds for valid remote https URL';
     is_deeply \@requested_urls, ['https://example.invalid/Remote-README.txt'],
       'requested exact remote URL';
-    ok -f "${mlroot}T/TE/TESTUSER/Remote-README.txt", 'remote file published to MLROOT';
+    ok $mlroot->child('T/TE/TESTUSER/Remote-README.txt')->is_file, 'remote file published to MLROOT';
   }
 
   # Malicious URIs and symlink escape are rejected
   # Note: $secret_path already begins with '/', so "/$secret_path" is 2-slash and "//$secret_path" is 3-slash.
   my @attack_uris = (
-    $secret_path,
+    $secret_path->stringify,
     "/$secret_path",
     "//$secret_path",
     "//$secret_path?v=1",
@@ -259,7 +243,7 @@ subtest 'bin/paused getit(), is_valid(), and woe() security checks' => sub {
 
     my $res = $self->getit();
     ok !$res, "getit rejected malicious uri: $attack";
-    ok !-e "${mlroot}${uriid}", "no file published to MLROOT: $attack";
+    ok !$mlroot->child($uriid)->exists, "no file published to MLROOT: $attack";
     ok((grep { /^Alert: (?:Disallowed URI|Incoming file not found)/ } @logs),
       "logged rejection alert: $attack");
   }
@@ -297,8 +281,8 @@ subtest 'bin/paused getit(), is_valid(), and woe() security checks' => sub {
       }, 'mypause_daemon_inspector';
 
       $self->woe();
-      ok -f $secret_path, 'woe() did not rename outside file on traversal URI';
-      ok !-e "$secret_path~1~", 'no ~1~ backup created for outside file on traversal URI';
+      ok $secret_path->is_file, 'woe() did not rename outside file on traversal URI';
+      ok !path("$secret_path~1~")->exists, 'no ~1~ backup created for outside file on traversal URI';
     }
 
     # 2. Symlink escape must not rename outside target or symlink
@@ -315,18 +299,16 @@ subtest 'bin/paused getit(), is_valid(), and woe() security checks' => sub {
       }, 'mypause_daemon_inspector';
 
       $self->woe();
-      ok -f $secret_path, 'woe() did not rename outside target of escaping symlink';
-      ok !-e "$secret_path~1~", 'no ~1~ backup created for symlink target';
+      ok $secret_path->is_file, 'woe() did not rename outside target of escaping symlink';
+      ok !path("$secret_path~1~")->exists, 'no ~1~ backup created for symlink target';
       ok -l $escape_link, 'escaping symlink itself was not renamed';
-      ok !-e "$escape_link~1~", 'no ~1~ backup created for escaping symlink';
+      ok !path("$escape_link~1~")->exists, 'no ~1~ backup created for escaping symlink';
     }
 
     # 3. Legitimate file in INCOMING_LOC IS renamed to ~1~
     {
-      my $legit_woe = File::Spec->catfile($incoming, 'failed-upload.txt');
-      open my $wfh, '>', $legit_woe or die $!;
-      print {$wfh} "failed upload\n";
-      close $wfh;
+      my $legit_woe = $incoming->child('failed-upload.txt');
+      $legit_woe->spew_raw("failed upload\n");
 
       my $self = bless {
         NOW  => time,
@@ -340,22 +322,19 @@ subtest 'bin/paused getit(), is_valid(), and woe() security checks' => sub {
       }, 'mypause_daemon_inspector';
 
       $self->woe();
-      ok !-e $legit_woe, 'woe() renamed legitimate incoming file';
-      ok -f "$legit_woe~1~", 'woe() created ~1~ backup for legitimate incoming file';
+      ok !$legit_woe->exists, 'woe() renamed legitimate incoming file';
+      ok path("$legit_woe~1~")->is_file, 'woe() created ~1~ backup for legitimate incoming file';
     }
   }
 };
 
 subtest 'bin/paused is_valid() pumpking check' => sub {
   require DBI;
-  my $root   = tempdir(CLEANUP => 1);
-  my $dbfile = File::Spec->catfile($root, 'authen_pause.sqlite');
+  my $root   = Path::Tiny->tempdir;
+  my $dbfile = $root->child('authen_pause.sqlite');
 
-  my $schema_file = File::Spec->catfile($FindBin::Bin, '..', 'doc', 'schemas', 'authen_pause.schema.sqlite');
-  open my $sfh, '<', $schema_file or die "Cannot open $schema_file: $!";
-  local $/;
-  my $schema_sql = <$sfh>;
-  close $sfh;
+  my $schema_file = path($FindBin::Bin, '..', 'doc', 'schemas', 'authen_pause.schema.sqlite');
+  my $schema_sql  = $schema_file->slurp_raw;
 
   my $dbh = DBI->connect("dbi:SQLite:dbname=$dbfile", '', '', { RaiseError => 1 });
   for my $stmt (split /;\s*\n/, $schema_sql) {
